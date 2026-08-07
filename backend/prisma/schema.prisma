@@ -1,0 +1,250 @@
+// Gym App data model
+// Run `npm run prisma:migrate` inside backend/ after setting DATABASE_URL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Sex {
+  MALE
+  FEMALE
+  OTHER
+  UNSPECIFIED
+}
+
+enum ActivityLevel {
+  SEDENTARY
+  LIGHT
+  MODERATE
+  ACTIVE
+  VERY_ACTIVE
+}
+
+enum FitnessGoal {
+  LOSE_FAT
+  BUILD_MUSCLE
+  MAINTAIN
+  IMPROVE_ENDURANCE
+  GENERAL_HEALTH
+  STRENGTH
+}
+
+enum ExperienceLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum GroupRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+enum MealType {
+  BREAKFAST
+  LUNCH
+  DINNER
+  SNACK
+}
+
+enum HealthSource {
+  APPLE_HEALTH
+  MANUAL
+}
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  passwordHash  String?
+  googleId      String?  @unique
+  name          String
+  avatarUrl     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Profile / stats used for AI generation + calorie calculations
+  dateOfBirth     DateTime?
+  sex             Sex             @default(UNSPECIFIED)
+  heightCm        Float?
+  weightKg        Float?
+  activityLevel   ActivityLevel   @default(MODERATE)
+  goal            FitnessGoal     @default(GENERAL_HEALTH)
+  experienceLevel ExperienceLevel @default(BEGINNER)
+  dailyCalorieGoal Int?
+
+  ownedGroups      WorkoutGroup[]      @relation("GroupOwner")
+  memberships      GroupMember[]
+  workoutPlans     WorkoutPlan[]       @relation("PlanCreator")
+  gymCheckIns      GymCheckIn[]
+  foodEntries      FoodEntry[]
+  healthSyncs      HealthSyncEntry[]
+  sentInvites      GroupInvite[]       @relation("InviteSender")
+  aiQuestionnaires AiQuestionnaire[]
+  refreshTokens    RefreshToken[]
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model WorkoutGroup {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  ownerId     String
+  owner       User     @relation("GroupOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+
+  members     GroupMember[]
+  invites     GroupInvite[]
+  workoutPlans WorkoutPlan[]
+}
+
+model GroupMember {
+  id        String    @id @default(cuid())
+  groupId   String
+  userId    String
+  role      GroupRole @default(MEMBER)
+  joinedAt  DateTime  @default(now())
+
+  group WorkoutGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+}
+
+model GroupInvite {
+  id        String       @id @default(cuid())
+  groupId   String
+  email     String
+  status    InviteStatus @default(PENDING)
+  invitedById String
+  createdAt DateTime     @default(now())
+
+  group      WorkoutGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  invitedBy  User         @relation("InviteSender", fields: [invitedById], references: [id])
+
+  @@unique([groupId, email])
+}
+
+model WorkoutPlan {
+  id            String   @id @default(cuid())
+  name          String
+  description   String?
+  createdById   String
+  groupId       String?
+  isAiGenerated Boolean  @default(false)
+  aiRationale   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  createdBy User          @relation("PlanCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  group     WorkoutGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  days      WorkoutPlanDay[]
+  gymCheckIns GymCheckIn[]
+}
+
+model WorkoutPlanDay {
+  id       String @id @default(cuid())
+  planId   String
+  name     String
+  dayOrder Int
+  notes    String?
+
+  plan      WorkoutPlan            @relation(fields: [planId], references: [id], onDelete: Cascade)
+  exercises WorkoutPlanExercise[]
+
+  @@unique([planId, dayOrder])
+}
+
+model WorkoutPlanExercise {
+  id            String  @id @default(cuid())
+  dayId         String
+  exerciseOrder Int
+  name          String
+  muscleGroup   String?
+  sets          Int
+  reps          String
+  restSeconds   Int?
+  notes         String?
+
+  day WorkoutPlanDay @relation(fields: [dayId], references: [id], onDelete: Cascade)
+}
+
+model GymCheckIn {
+  id              String   @id @default(cuid())
+  userId          String
+  date            DateTime
+  durationMinutes Int?
+  caloriesBurned  Int?
+  notes           String?
+  planId          String?
+  createdAt       DateTime @default(now())
+
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan WorkoutPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+}
+
+model FoodEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  date      DateTime
+  mealType  MealType
+  name      String
+  calories  Int
+  proteinG  Float?
+  carbsG    Float?
+  fatG      Float?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model HealthSyncEntry {
+  id              String       @id @default(cuid())
+  userId          String
+  source          HealthSource @default(APPLE_HEALTH)
+  date            DateTime
+  workoutType     String?
+  durationMinutes Int?
+  caloriesBurned  Int
+  createdAt       DateTime     @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AiQuestionnaire {
+  id            String   @id @default(cuid())
+  userId        String
+  goal          FitnessGoal
+  experience    ExperienceLevel
+  daysPerWeek   Int
+  sessionLength Int
+  equipment     String
+  injuries      String?
+  age           Int?
+  weightKg      Float?
+  heightCm      Float?
+  sex           Sex?
+  rawResponse   String
+  createdAt     DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
