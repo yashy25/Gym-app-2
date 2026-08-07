@@ -8,3 +8,4 @@ build/
 coverage/
 backend/prisma/dev.db
 backend/generated/
+*.tsbuildinfo
