@@ -1,0 +1,263 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AuthProvider {
+  LOCAL
+  GOOGLE
+  APPLE
+}
+
+enum Goal {
+  LOSE_FAT
+  BUILD_MUSCLE
+  GAIN_STRENGTH
+  IMPROVE_ENDURANCE
+  GENERAL_FITNESS
+  MAINTAIN
+}
+
+enum ExperienceLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum GroupRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum PlanRole {
+  EDITOR
+  VIEWER
+}
+
+enum MealType {
+  BREAKFAST
+  LUNCH
+  DINNER
+  SNACK
+}
+
+enum HealthSource {
+  APPLE_HEALTH
+  MANUAL
+}
+
+model User {
+  id              String   @id @default(uuid())
+  email           String   @unique
+  passwordHash    String?
+  name            String
+  avatarUrl       String?
+  authProvider    AuthProvider @default(LOCAL)
+  googleId        String?  @unique
+  appleId         String?  @unique
+
+  dateOfBirth     DateTime?
+  gender          Gender?
+  heightCm        Float?
+  weightKg        Float?
+  goal            Goal?
+  experienceLevel ExperienceLevel?
+  activityLevel   Float?   @default(1.4) // multiplier for TDEE calc
+  dailyCalorieGoal Int?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  refreshTokens     RefreshToken[]
+  apiKeys           ApiKey[]
+  groupMemberships  GroupMember[]
+  ownedPlans        WorkoutPlan[]     @relation("PlanOwner")
+  planCollaborators PlanCollaborator[]
+  checkIns          CheckIn[]
+  nutritionEntries  NutritionEntry[]
+  healthSyncs       HealthSync[]
+  aiIntakes         AiIntake[]
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  revoked   Boolean  @default(false)
+}
+
+model ApiKey {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  label     String   @default("Apple Health Sync")
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  lastUsedAt DateTime?
+}
+
+model Group {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  inviteCode  String   @unique
+  createdAt   DateTime @default(now())
+
+  members     GroupMember[]
+  plans       WorkoutPlan[]
+  checkIns    CheckIn[]
+}
+
+model GroupMember {
+  id       String    @id @default(uuid())
+  groupId  String
+  group    Group     @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role     GroupRole @default(MEMBER)
+  joinedAt DateTime  @default(now())
+
+  @@unique([groupId, userId])
+}
+
+model Exercise {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  muscleGroup String
+  equipment   String
+  description String?
+  videoUrl    String?
+
+  workoutExercises WorkoutExercise[]
+}
+
+model WorkoutPlan {
+  id             String   @id @default(uuid())
+  name           String
+  description    String?
+  goal           Goal?
+  difficulty     ExperienceLevel?
+  isAiGenerated  Boolean  @default(false)
+  createdById    String
+  createdBy      User     @relation("PlanOwner", fields: [createdById], references: [id], onDelete: Cascade)
+  groupId        String?
+  group          Group?   @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  days           WorkoutDay[]
+  collaborators  PlanCollaborator[]
+}
+
+model PlanCollaborator {
+  id        String   @id @default(uuid())
+  planId    String
+  plan      WorkoutPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      PlanRole @default(VIEWER)
+  addedAt   DateTime @default(now())
+
+  @@unique([planId, userId])
+}
+
+model WorkoutDay {
+  id        String   @id @default(uuid())
+  planId    String
+  plan      WorkoutPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  name      String
+  order     Int
+  dayOfWeek Int?     // 0-6, optional fixed schedule
+
+  exercises WorkoutExercise[]
+}
+
+model WorkoutExercise {
+  id            String   @id @default(uuid())
+  workoutDayId  String
+  workoutDay    WorkoutDay @relation(fields: [workoutDayId], references: [id], onDelete: Cascade)
+  exerciseId    String
+  exercise      Exercise @relation(fields: [exerciseId], references: [id])
+  order         Int
+  sets          Int
+  reps          String   // e.g. "8-12" or "AMRAP"
+  restSeconds   Int      @default(60)
+  targetWeightKg Float?
+  notes         String?
+}
+
+model CheckIn {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  groupId         String?
+  group           Group?   @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  date            DateTime @default(now())
+  durationMinutes Int?
+  caloriesBurned  Int?
+  notes           String?
+  createdAt       DateTime @default(now())
+}
+
+model NutritionEntry {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime @default(now())
+  mealType  MealType @default(SNACK)
+  name      String
+  calories  Int
+  proteinG  Float?
+  carbsG    Float?
+  fatG      Float?
+  servingQty Float?  @default(1)
+  createdAt DateTime @default(now())
+}
+
+model HealthSync {
+  id              String       @id @default(uuid())
+  userId          String
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source          HealthSource @default(APPLE_HEALTH)
+  date            DateTime
+  activeCalories  Int?
+  workoutType     String?
+  durationMinutes Int?
+  distanceKm      Float?
+  heartRateAvg    Int?
+  externalId      String?      @unique
+  syncedAt        DateTime     @default(now())
+}
+
+model AiIntake {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goal            Goal
+  experienceLevel ExperienceLevel
+  age             Int
+  weightKg        Float
+  heightCm        Float
+  gender          Gender
+  daysPerWeek     Int
+  equipment       String
+  injuries        String?
+  notes           String?
+  resultPlanId    String?
+  createdAt       DateTime @default(now())
+}
