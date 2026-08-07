@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+.env.*.local
+*.log
+npm-debug.log*
+.DS_Store
+coverage/
+backend/prisma/dev.db
+backend/prisma/dev.db-journal
+frontend/dist/
+.vscode/
+.idea/
+*.tsbuildinfo
